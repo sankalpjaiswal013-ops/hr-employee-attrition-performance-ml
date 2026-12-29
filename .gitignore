@@ -1,0 +1,9 @@
+# Confidential datasets & raw project documents
+*.csv
+*.docx
+data/
+
+# Python cache
+__pycache__/
+*.pyc
+.ipynb_checkpoints/

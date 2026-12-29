@@ -1,0 +1,102 @@
+{
+  "model_version": "1.0.0",
+  "training_date_utc": "2026-12-29T16:49:37.317505+00:00",
+  "random_state": 42,
+  "attrition_model": {
+    "estimator": "RandomForestClassifier (Pipeline)",
+    "best_params": {
+      "model__max_depth": 14,
+      "model__n_estimators": 100
+    },
+    "cv_best_f1": 0.6919,
+    "full_cv_f1_mean": 0.6737,
+    "full_cv_f1_std": 0.0292,
+    "decision_threshold": 0.3,
+    "test_metrics_at_threshold": {
+      "Accuracy": 0.8753,
+      "Precision": 0.6532,
+      "Recall": 0.7108,
+      "F1": 0.6808,
+      "ROC-AUC": 0.8954
+    }
+  },
+  "performance_model": {
+    "estimator": "LinearRegression (Pipeline)",
+    "test_metrics": {
+      "R2": 0.3951,
+      "RMSE": 8.0705,
+      "MAE": 6.3967
+    },
+    "rf_tuned_params": {
+      "model__max_depth": 8
+    },
+    "rf_test_metrics": {
+      "R2": 0.3487,
+      "RMSE": 8.3744,
+      "MAE": 6.6477
+    },
+    "high_potential_threshold": 75.0
+  },
+  "feature_schema": {
+    "raw_input_features": [
+      "age",
+      "gender",
+      "department",
+      "job_role",
+      "monthly_income",
+      "years_at_company",
+      "years_in_current_role",
+      "distance_from_home_km",
+      "education_field",
+      "job_satisfaction",
+      "environment_satisfaction",
+      "work_life_balance",
+      "overtime",
+      "business_travel",
+      "num_companies_worked",
+      "training_hours_last_year",
+      "performance_rating_last_review",
+      "promotion_last_5years",
+      "manager_changes_count",
+      "remote_work_ratio",
+      "engagement_survey_score",
+      "absenteeism_days",
+      "salary_hike_percent",
+      "days_since_reference",
+      "role_to_company_tenure_ratio",
+      "income_per_tenure_year",
+      "tenure_quartile"
+    ],
+    "numeric_features": [
+      "age",
+      "monthly_income",
+      "years_at_company",
+      "years_in_current_role",
+      "distance_from_home_km",
+      "job_satisfaction",
+      "environment_satisfaction",
+      "work_life_balance",
+      "num_companies_worked",
+      "training_hours_last_year",
+      "performance_rating_last_review",
+      "promotion_last_5years",
+      "manager_changes_count",
+      "remote_work_ratio",
+      "engagement_survey_score",
+      "absenteeism_days",
+      "salary_hike_percent",
+      "days_since_reference",
+      "role_to_company_tenure_ratio",
+      "income_per_tenure_year"
+    ],
+    "categorical_features": [
+      "gender",
+      "department",
+      "job_role",
+      "education_field",
+      "overtime",
+      "business_travel",
+      "tenure_quartile"
+    ]
+  }
+}

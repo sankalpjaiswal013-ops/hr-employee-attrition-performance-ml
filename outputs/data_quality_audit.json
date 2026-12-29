@@ -1,0 +1,39 @@
+{
+  "raw_rows": 5566,
+  "raw_cols": 27,
+  "duplicate_rows": 66,
+  "duplicate_pct": 1.19,
+  "dedup_rows": 5500,
+  "missing_before": {
+    "monthly_income": {
+      "count": 207,
+      "pct": 3.76
+    },
+    "distance_from_home_km": {
+      "count": 243,
+      "pct": 4.42
+    },
+    "education_field": {
+      "count": 431,
+      "pct": 7.84
+    },
+    "job_satisfaction": {
+      "count": 212,
+      "pct": 3.85
+    },
+    "environment_satisfaction": {
+      "count": 323,
+      "pct": 5.87
+    },
+    "engagement_survey_score": {
+      "count": 313,
+      "pct": 5.69
+    }
+  },
+  "currency_text_rows": 796,
+  "impossible_age_rows": 33,
+  "negative_distance_rows": 14,
+  "business_travel_typo_rows": 341,
+  "department_raw_variants": 21,
+  "overtime_raw_variants": 8
+}

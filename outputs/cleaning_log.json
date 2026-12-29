@@ -1,0 +1,50 @@
+[
+  {
+    "Issue": "Fully duplicated records",
+    "Records affected": 66,
+    "Cleaning method": "drop_duplicates()",
+    "Justification": "Prevents train/test leakage and inflated counts (1.19% of raw export)."
+  },
+  {
+    "Issue": "Currency-formatted monthly_income",
+    "Records affected": 796,
+    "Cleaning method": "Regex strip & float cast",
+    "Justification": "Removes '$', 'INR', and commas without introducing new NaNs."
+  },
+  {
+    "Issue": "Casing & whitespace in department/overtime",
+    "Records affected": "21 dept / 8 OT variants",
+    "Cleaning method": "strip().title() + HR/IT restore",
+    "Justification": "Consolidates fragmented string levels into 6 departments and 2 overtime flags."
+  },
+  {
+    "Issue": "Typos in business_travel",
+    "Records affected": 341,
+    "Cleaning method": "Explicit replacement dictionary",
+    "Justification": "Maps 'Travel_Rarly' -> 'Travel_Rarely' and 'NonTravel' -> 'Non-Travel'."
+  },
+  {
+    "Issue": "Missing values (6 columns)",
+    "Records affected": 1729,
+    "Cleaning method": "Median (numeric) / Mode (categorical)",
+    "Justification": "Median resists skew in distance/income; mode preserves categorical distributions."
+  },
+  {
+    "Issue": "Impossible age & negative distance",
+    "Records affected": 47,
+    "Cleaning method": "Row deletion (<1% of data)",
+    "Justification": "0.85% of records; safer than fabricating synthetic ages or distances."
+  },
+  {
+    "Issue": "Extreme upper outliers in distance_from_home_km",
+    "Records affected": 289,
+    "Cleaning method": "IQR clip [0.0, 35.4]",
+    "Justification": "Preserves sample size while bounding leverage for linear/KNN models."
+  },
+  {
+    "Issue": "Mixed-format date_of_joining",
+    "Records affected": 5453,
+    "Cleaning method": "format='mixed' + days_since_reference",
+    "Justification": "Converts heterogeneous date strings into a continuous tenure feature."
+  }
+]
