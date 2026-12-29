@@ -13,7 +13,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from predict import load_models, predict_single_employee
+from predict import load_metadata, predict_single_employee
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_CSV = ROOT / "data" / "hr_attrition_cleaned.csv"
@@ -70,13 +70,8 @@ def load_datasets() -> tuple[pd.DataFrame | None, pd.DataFrame | None, dict, lis
     return df, seg, audit, clean_log, results
 
 
-@st.cache_resource
-def get_cached_models():
-    return load_models()
-
-
 df, seg_df, audit_data, clean_log_data, results_data = load_datasets()
-_, _, model_meta = get_cached_models()
+model_meta = load_metadata()
 RISK_THRESH = float(model_meta["attrition_model"]["decision_threshold"])
 PERF_THRESH = float(model_meta["performance_model"]["high_potential_threshold"])
 HAS_CSV_DATA = (df is not None) and (seg_df is not None)
