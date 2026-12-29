@@ -3,6 +3,8 @@
 **III Year Engineering — Advanced Machine Learning Capstone**  
 *Fortune-500 Manufacturing Client Scenario (HCLTech People Analytics CoE)*
 
+🌐 **Live Web App:** [HR Intelligence — Attrition & Performance (Streamlit)](https://sankalpjaiswal013-ops-hr-employee-attrition-perf-codeapp-vcqere.streamlit.app/)
+
 ## Overview
 This project solves a dual-target HR analytics problem:
 1. **Classification (`attrition`):** Predicts employee flight risk (`Yes`/`No`) for monthly HRBP intervention.
