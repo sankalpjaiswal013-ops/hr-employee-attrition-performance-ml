@@ -21,6 +21,8 @@ SEG_CSV = ROOT / "outputs" / "employee_segmentation.csv"
 AUDIT_JSON = ROOT / "outputs" / "data_quality_audit.json"
 CLEAN_LOG_JSON = ROOT / "outputs" / "cleaning_log.json"
 RESULTS_JSON = ROOT / "outputs" / "model_results.json"
+AGG_JSON = ROOT / "outputs" / "aggregated_dashboard_data.json"
+GRAPHS_DIR = ROOT / "outputs" / "graphs"
 
 st.set_page_config(
     page_title="HR Intelligence — Attrition & Performance",
@@ -61,16 +63,17 @@ SEGMENT_COLORS = {
 
 
 @st.cache_data
-def load_datasets() -> tuple[pd.DataFrame | None, pd.DataFrame | None, dict, list, dict]:
+def load_datasets() -> tuple[pd.DataFrame | None, pd.DataFrame | None, dict, list, dict, dict]:
     df = pd.read_csv(DATA_CSV) if DATA_CSV.exists() else None
     seg = pd.read_csv(SEG_CSV) if SEG_CSV.exists() else None
     audit = json.loads(AUDIT_JSON.read_text(encoding="utf-8"))
     clean_log = json.loads(CLEAN_LOG_JSON.read_text(encoding="utf-8"))
     results = json.loads(RESULTS_JSON.read_text(encoding="utf-8"))
-    return df, seg, audit, clean_log, results
+    agg = json.loads(AGG_JSON.read_text(encoding="utf-8"))
+    return df, seg, audit, clean_log, results, agg
 
 
-df, seg_df, audit_data, clean_log_data, results_data = load_datasets()
+df, seg_df, audit_data, clean_log_data, results_data, agg_data = load_datasets()
 model_meta = load_metadata()
 RISK_THRESH = float(model_meta["attrition_model"]["decision_threshold"])
 PERF_THRESH = float(model_meta["performance_model"]["high_potential_threshold"])
@@ -130,15 +133,14 @@ if page == "Executive Overview":
         "Executive Overview",
         "Unified attrition risk and forward performance intelligence across 5,453 reconciled employees.",
     )
-    if not require_csv_data():
-        st.stop()
 
-    total_emp = len(seg_df)
-    actual_attr_rate = (seg_df["actual_attrition"] == "Yes").mean() * 100
-    high_risk_cnt = int((seg_df["risk_category"] == "High").sum())
-    high_perf_cnt = int((seg_df["performance_category"] == "High").sum())
-    priority_cnt = int((seg_df["combined_segment"] == "High Risk / High Potential").sum())
-    avg_pred_perf = float(seg_df["predicted_performance"].mean())
+    k = agg_data["kpis"]
+    total_emp = k["total_employees"]
+    actual_attr_rate = k["observed_attrition_rate"]
+    high_risk_cnt = k["high_risk_count"]
+    high_perf_cnt = k["high_perf_count"]
+    priority_cnt = k["priority_count"]
+    avg_pred_perf = k["avg_pred_perf"]
 
     with st.container(horizontal=True):
         st.metric("Total Employees Analysed", f"{total_emp:,}", border=True)
@@ -152,15 +154,7 @@ if page == "Executive Overview":
     with c1:
         with st.container(border=True):
             st.subheader("Department-wise Attrition & High-Risk Rate")
-            dept_stats = (
-                seg_df.groupby("department", as_index=False)
-                .agg(
-                    employees=("employee_id", "count"),
-                    observed_attrition_pct=("actual_attrition", lambda s: round((s == "Yes").mean() * 100, 1)),
-                    flagged_high_risk_pct=("risk_category", lambda s: round((s == "High").mean() * 100, 1)),
-                )
-                .sort_values("observed_attrition_pct", ascending=False)
-            )
+            dept_stats = pd.DataFrame(agg_data["dept_summary"])
             fig = px.bar(
                 dept_stats.melt(id_vars="department", value_vars=["observed_attrition_pct", "flagged_high_risk_pct"]),
                 x="department",
@@ -175,8 +169,7 @@ if page == "Executive Overview":
     with c2:
         with st.container(border=True):
             st.subheader("Workforce Segmentation Breakdown")
-            seg_counts = seg_df["combined_segment"].value_counts().reset_index()
-            seg_counts.columns = ["Segment", "Count"]
+            seg_counts = pd.DataFrame(list(agg_data["seg_counts"].items()), columns=["Segment", "Count"])
             fig2 = px.bar(
                 seg_counts,
                 x="Count",
@@ -205,55 +198,91 @@ if page == "Executive Overview":
 elif page == "Employee Analytics":
     render_banner(
         "Employee Analytics",
-        "Interactive workforce demographics, compensation, tenure, satisfaction, and overtime exploration.",
+        "Workforce demographics, compensation, tenure, satisfaction, and overtime exploration.",
     )
-    if not require_csv_data():
-        st.stop()
 
-    f1, f2, f3 = st.columns(3)
-    depts = f1.multiselect("Department", sorted(df["department"].unique()), default=sorted(df["department"].unique()))
-    roles = f2.multiselect("Job Role", sorted(df["job_role"].unique()), default=sorted(df["job_role"].unique()))
-    ot_filter = f3.segmented_control("Overtime", ["All", "Yes", "No"], default="All")
+    if HAS_CSV_DATA:
+        f1, f2, f3 = st.columns(3)
+        depts = f1.multiselect("Department", sorted(df["department"].unique()), default=sorted(df["department"].unique()))
+        roles = f2.multiselect("Job Role", sorted(df["job_role"].unique()), default=sorted(df["job_role"].unique()))
+        ot_filter = f3.segmented_control("Overtime", ["All", "Yes", "No"], default="All")
 
-    fdf = df[df["department"].isin(depts) & df["job_role"].isin(roles)]
-    if ot_filter != "All":
-        fdf = fdf[fdf["overtime"] == ot_filter]
+        fdf = df[df["department"].isin(depts) & df["job_role"].isin(roles)]
+        if ot_filter != "All":
+            fdf = fdf[fdf["overtime"] == ot_filter]
 
-    st.caption(f"Showing **{len(fdf):,}** of **{len(df):,}** employees.")
+        st.caption(f"Showing **{len(fdf):,}** of **{len(df):,}** employees.")
 
-    c1, c2 = st.columns(2)
-    with c1:
-        with st.container(border=True):
-            st.subheader("Department & Job Role Distribution")
-            fig = px.histogram(fdf, y="job_role", color="department", barmode="stack")
-            fig.update_layout(margin=dict(t=10, b=10, l=10, r=10))
-            st.plotly_chart(fig, width="stretch")
+        c1, c2 = st.columns(2)
+        with c1:
+            with st.container(border=True):
+                st.subheader("Department & Job Role Distribution")
+                fig = px.histogram(fdf, y="job_role", color="department", barmode="stack")
+                fig.update_layout(margin=dict(t=10, b=10, l=10, r=10))
+                st.plotly_chart(fig, width="stretch")
 
-    with c2:
-        with st.container(border=True):
-            st.subheader("Monthly Income Distribution by Attrition")
-            fig = px.histogram(fdf, x="monthly_income", color="attrition", nbins=35, barmode="overlay", opacity=0.7)
-            fig.update_layout(margin=dict(t=10, b=10, l=10, r=10))
-            st.plotly_chart(fig, width="stretch")
+        with c2:
+            with st.container(border=True):
+                st.subheader("Monthly Income Distribution by Attrition")
+                fig = px.histogram(fdf, x="monthly_income", color="attrition", nbins=35, barmode="overlay", opacity=0.7)
+                fig.update_layout(margin=dict(t=10, b=10, l=10, r=10))
+                st.plotly_chart(fig, width="stretch")
 
-    c3, c4 = st.columns(2)
-    with c3:
-        with st.container(border=True):
-            st.subheader("Tenure vs. Age Distribution")
-            fig = px.histogram(fdf, x="years_at_company", color="overtime", nbins=25, barmode="group")
-            fig.update_layout(margin=dict(t=10, b=10, l=10, r=10))
-            st.plotly_chart(fig, width="stretch")
+        c3, c4 = st.columns(2)
+        with c3:
+            with st.container(border=True):
+                st.subheader("Tenure vs. Age Distribution")
+                fig = px.histogram(fdf, x="years_at_company", color="overtime", nbins=25, barmode="group")
+                fig.update_layout(margin=dict(t=10, b=10, l=10, r=10))
+                st.plotly_chart(fig, width="stretch")
 
-    with c4:
-        with st.container(border=True):
-            st.subheader("Job Satisfaction & Overtime Attrition Rate")
-            sat_ot = (
-                fdf.groupby(["job_satisfaction", "overtime"], as_index=False)
-                .agg(attrition_rate=("attrition", lambda s: round((s == "Yes").mean() * 100, 1)))
-            )
-            fig = px.line(sat_ot, x="job_satisfaction", y="attrition_rate", color="overtime", markers=True)
-            fig.update_layout(yaxis_title="Attrition Rate (%)", margin=dict(t=10, b=10, l=10, r=10))
-            st.plotly_chart(fig, width="stretch")
+        with c4:
+            with st.container(border=True):
+                st.subheader("Job Satisfaction & Overtime Attrition Rate")
+                sat_ot = (
+                    fdf.groupby(["job_satisfaction", "overtime"], as_index=False)
+                    .agg(attrition_rate=("attrition", lambda s: round((s == "Yes").mean() * 100, 1)))
+                )
+                fig = px.line(sat_ot, x="job_satisfaction", y="attrition_rate", color="overtime", markers=True)
+                fig.update_layout(yaxis_title="Attrition Rate (%)", margin=dict(t=10, b=10, l=10, r=10))
+                st.plotly_chart(fig, width="stretch")
+    else:
+        st.caption("Showing aggregated workforce distributions (5,453 employees; raw row-level CSVs excluded for confidentiality).")
+        c1, c2 = st.columns(2)
+        with c1:
+            with st.container(border=True):
+                st.subheader("Department & Job Role Distribution")
+                rd_df = pd.DataFrame(agg_data["role_dept"])
+                fig = px.bar(rd_df, y="job_role", x="count", color="department", orientation="h", barmode="stack")
+                fig.update_layout(margin=dict(t=10, b=10, l=10, r=10))
+                st.plotly_chart(fig, width="stretch")
+        with c2:
+            with st.container(border=True):
+                st.subheader("Monthly Income Distribution by Attrition")
+                fig = go.Figure()
+                for cls_lbl, clr in [("No", "#0f4c81"), ("Yes", "#dc2626")]:
+                    h = agg_data["income_hist"][cls_lbl]
+                    fig.add_trace(go.Bar(x=h["x"], y=h["y"], name=f"Attrition={cls_lbl}", opacity=0.7))
+                fig.update_layout(barmode="overlay", xaxis_title="Monthly Income", yaxis_title="Count", margin=dict(t=10, b=10, l=10, r=10))
+                st.plotly_chart(fig, width="stretch")
+
+        c3, c4 = st.columns(2)
+        with c3:
+            with st.container(border=True):
+                st.subheader("Years at Company by Overtime")
+                fig = go.Figure()
+                for ot_lbl in ["No", "Yes"]:
+                    h = agg_data["tenure_hist"][ot_lbl]
+                    fig.add_trace(go.Bar(x=h["x"], y=h["y"], name=f"Overtime={ot_lbl}"))
+                fig.update_layout(barmode="group", xaxis_title="Years at Company", yaxis_title="Count", margin=dict(t=10, b=10, l=10, r=10))
+                st.plotly_chart(fig, width="stretch")
+        with c4:
+            with st.container(border=True):
+                st.subheader("Job Satisfaction & Overtime Attrition Rate")
+                sat_df = pd.DataFrame(agg_data["sat_ot"])
+                fig = px.line(sat_df, x="job_satisfaction", y="attrition_rate", color="overtime", markers=True)
+                fig.update_layout(yaxis_title="Attrition Rate (%)", margin=dict(t=10, b=10, l=10, r=10))
+                st.plotly_chart(fig, width="stretch")
 
 # ======================================================================
 # PAGE 3 — ATTRITION INTELLIGENCE
@@ -263,8 +292,6 @@ elif page == "Attrition Intelligence":
         "Attrition Intelligence",
         "Predicted flight-risk probabilities, department risk comparisons, confusion matrix, and ROC analysis.",
     )
-    if not require_csv_data():
-        st.stop()
 
     m = model_meta["attrition_model"]["test_metrics_at_threshold"]
     with st.container(horizontal=True):
@@ -278,17 +305,12 @@ elif page == "Attrition Intelligence":
     with c1:
         with st.container(border=True):
             st.subheader("Predicted Attrition Probability Distribution")
-            fig = px.histogram(
-                seg_df,
-                x="predicted_attrition_prob",
-                color="actual_attrition",
-                nbins=40,
-                barmode="overlay",
-                opacity=0.72,
-                labels={"predicted_attrition_prob": "Predicted P(Attrition)"},
-            )
+            fig = go.Figure()
+            for cls_lbl in ["No", "Yes"]:
+                h = agg_data["prob_hist"][cls_lbl]
+                fig.add_trace(go.Bar(x=h["x"], y=h["y"], name=f"Actual={cls_lbl}", opacity=0.72))
             fig.add_vline(x=RISK_THRESH, line_dash="dash", line_color="#dc2626", annotation_text=f"Threshold {RISK_THRESH}")
-            fig.update_layout(margin=dict(t=20, b=10, l=10, r=10))
+            fig.update_layout(barmode="overlay", xaxis_title="Predicted P(Attrition)", yaxis_title="Count", margin=dict(t=20, b=10, l=10, r=10))
             st.plotly_chart(fig, width="stretch")
 
     with c2:
@@ -322,11 +344,8 @@ elif page == "Attrition Intelligence":
     with c4:
         with st.container(border=True):
             st.subheader("Department High-Risk Share (%)")
-            dept_risk = seg_df.groupby("department", as_index=False).agg(
-                avg_prob=("predicted_attrition_prob", "mean"),
-                high_risk_pct=("risk_category", lambda s: (s == "High").mean() * 100),
-            )
-            fig = px.bar(dept_risk, x="department", y="high_risk_pct", color="avg_prob", color_continuous_scale="Reds")
+            dept_risk = pd.DataFrame(agg_data["dept_summary"])
+            fig = px.bar(dept_risk, x="department", y="flagged_high_risk_pct", color="avg_prob", color_continuous_scale="Reds")
             fig.update_layout(yaxis_title="Flagged High-Risk (%)", margin=dict(t=10, b=10, l=10, r=10))
             st.plotly_chart(fig, width="stretch")
 
@@ -338,8 +357,6 @@ elif page == "Performance Forecasting":
         "Performance Forecasting",
         "Next-cycle performance_score_next_year predictions, department benchmarks, and regression diagnostics.",
     )
-    if not require_csv_data():
-        st.stop()
 
     rm = model_meta["performance_model"]["test_metrics"]
     with st.container(horizontal=True):
@@ -347,22 +364,32 @@ elif page == "Performance Forecasting":
         st.metric("Test R²", f"{rm['R2']:.4f}", "Stretch target >= 0.68", border=True)
         st.metric("Test RMSE", f"{rm['RMSE']:.2f}", "Target <= 10.5 (Pass)", border=True)
         st.metric("Test MAE", f"{rm['MAE']:.2f}", border=True)
-        st.metric("High-Potential (>= 75)", f"{(seg_df['performance_category'] == 'High').sum():,}", border=True)
+        st.metric("High-Potential (>= 75)", f"{agg_data['kpis']['high_perf_count']:,}", border=True)
 
     c1, c2 = st.columns(2)
     with c1:
         with st.container(border=True):
             st.subheader("Predicted Performance Distribution")
-            fig = px.histogram(seg_df, x="predicted_performance", nbins=35, color="performance_category")
+            fig = go.Figure()
+            for cat in ["Low", "High"]:
+                h = agg_data["perf_hist"][cat]
+                fig.add_trace(go.Bar(x=h["x"], y=h["y"], name=f"{cat} Potential"))
             fig.add_vline(x=PERF_THRESH, line_dash="dash", line_color="#15803d", annotation_text=f"High-Pot >= {PERF_THRESH:.0f}")
-            fig.update_layout(margin=dict(t=20, b=10, l=10, r=10))
+            fig.update_layout(barmode="stack", xaxis_title="Predicted Score", yaxis_title="Count", margin=dict(t=20, b=10, l=10, r=10))
             st.plotly_chart(fig, width="stretch")
 
     with c2:
         with st.container(border=True):
-            st.subheader("Department-wise Predicted Performance")
-            fig = px.box(seg_df, x="department", y="predicted_performance", color="department")
-            fig.update_layout(showlegend=False, margin=dict(t=10, b=10, l=10, r=10))
+            st.subheader("Department-wise Predicted Performance (Quartiles)")
+            box_df = pd.DataFrame(agg_data["dept_perf_box"])
+            fig = go.Figure()
+            for _, row in box_df.iterrows():
+                fig.add_trace(go.Box(
+                    name=row["department"],
+                    q1=[row["q1"]], median=[row["median"]], q3=[row["q3"]],
+                    lowerfence=[row["min"]], upperfence=[row["max"]],
+                ))
+            fig.update_layout(showlegend=False, yaxis_title="Predicted Performance", margin=dict(t=10, b=10, l=10, r=10))
             st.plotly_chart(fig, width="stretch")
 
     with st.container(border=True):
@@ -383,25 +410,20 @@ elif page == "Employee Risk Segmentation":
         "Employee Risk Segmentation",
         "Four-quadrant dual-model targeting combining Attrition Risk (X) and Predicted Performance (Y).",
     )
-    if not require_csv_data():
-        st.stop()
 
-    c_f1, c_f2 = st.columns(2)
-    seg_filter = c_f1.multiselect(
-        "Filter Segments",
-        list(SEGMENT_COLORS.keys()),
-        default=list(SEGMENT_COLORS.keys()),
-    )
-    dept_seg_filter = c_f2.multiselect(
-        "Filter Departments",
-        sorted(seg_df["department"].unique()),
-        default=sorted(seg_df["department"].unique()),
-    )
-
-    s_view = seg_df[seg_df["combined_segment"].isin(seg_filter) & seg_df["department"].isin(dept_seg_filter)]
-
-    with st.container(border=True):
-        st.subheader("Four-Quadrant Employee Retention Matrix")
+    if HAS_CSV_DATA:
+        c_f1, c_f2 = st.columns(2)
+        seg_filter = c_f1.multiselect(
+            "Filter Segments",
+            list(SEGMENT_COLORS.keys()),
+            default=list(SEGMENT_COLORS.keys()),
+        )
+        dept_seg_filter = c_f2.multiselect(
+            "Filter Departments",
+            sorted(seg_df["department"].unique()),
+            default=sorted(seg_df["department"].unique()),
+        )
+        s_view = seg_df[seg_df["combined_segment"].isin(seg_filter) & seg_df["department"].isin(dept_seg_filter)]
         sample_plot = s_view.sample(n=min(2000, len(s_view)), random_state=42)
         fig = px.scatter(
             sample_plot,
@@ -417,6 +439,35 @@ elif page == "Employee Risk Segmentation":
                 "combined_segment": "Employee Segment",
             },
         )
+    else:
+        qp = agg_data["quadrant_points"]
+        q_df = pd.DataFrame({
+            "predicted_attrition_prob": qp["x"],
+            "predicted_performance": qp["y"],
+            "combined_segment": qp["segment"],
+        })
+        seg_filter = st.multiselect(
+            "Filter Segments",
+            list(SEGMENT_COLORS.keys()),
+            default=list(SEGMENT_COLORS.keys()),
+        )
+        q_df = q_df[q_df["combined_segment"].isin(seg_filter)]
+        fig = px.scatter(
+            q_df,
+            x="predicted_attrition_prob",
+            y="predicted_performance",
+            color="combined_segment",
+            color_discrete_map=SEGMENT_COLORS,
+            opacity=0.65,
+            labels={
+                "predicted_attrition_prob": "Predicted Attrition Risk Probability",
+                "predicted_performance": "Predicted Next-Year Performance (0-100)",
+                "combined_segment": "Employee Segment",
+            },
+        )
+
+    with st.container(border=True):
+        st.subheader("Four-Quadrant Employee Retention Matrix")
         fig.add_vline(x=RISK_THRESH, line_dash="dash", line_color="#0f172a")
         fig.add_hline(y=PERF_THRESH, line_dash="dash", line_color="#0f172a")
         fig.update_layout(height=500, margin=dict(t=15, b=10, l=10, r=10))
@@ -425,29 +476,32 @@ elif page == "Employee Risk Segmentation":
     with st.container(border=True):
         st.subheader("Retention Action Framework")
         st.table(pd.DataFrame([
-            {"Attrition Risk": "High (>= 0.30)", "Performance Potential": "High (>= 75)", "HR Recommendation": "Priority retention"},
-            {"Attrition Risk": "High (>= 0.30)", "Performance Potential": "Low (< 75)", "HR Recommendation": "Review retention investment"},
-            {"Attrition Risk": "Low (< 0.30)", "Performance Potential": "High (>= 75)", "HR Recommendation": "Career development"},
-            {"Attrition Risk": "Low (< 0.30)", "Performance Potential": "Low (< 75)", "HR Recommendation": "Regular monitoring"},
+            {"Attrition Risk": "High (>= 0.30)", "Performance Potential": "High (>= 75)", "Count": agg_data["seg_counts"].get("High Risk / High Potential", 520), "HR Recommendation": "Priority retention"},
+            {"Attrition Risk": "High (>= 0.30)", "Performance Potential": "Low (< 75)", "Count": agg_data["seg_counts"].get("High Risk / Low Potential", 567), "HR Recommendation": "Review retention investment"},
+            {"Attrition Risk": "Low (< 0.30)", "Performance Potential": "High (>= 75)", "Count": agg_data["seg_counts"].get("Low Risk / High Potential", 2223), "HR Recommendation": "Career development"},
+            {"Attrition Risk": "Low (< 0.30)", "Performance Potential": "Low (< 75)", "Count": agg_data["seg_counts"].get("Low Risk / Low Potential", 2143), "HR Recommendation": "Regular monitoring"},
         ]))
 
-    with st.container(border=True):
-        st.subheader(f"Employee-Level Risk & Action Table ({len(s_view):,} employees)")
-        st.dataframe(
-            s_view[[
-                "employee_id", "department", "job_role", "predicted_attrition_prob",
-                "predicted_attrition_class", "predicted_performance", "risk_category",
-                "performance_category", "combined_segment", "suggested_hr_action"
-            ]].sort_values(["predicted_attrition_prob", "predicted_performance"], ascending=[False, False]),
-            width="stretch",
-            height=360,
-        )
-        st.download_button(
-            "Download Filtered Segmentation CSV",
-            s_view.to_csv(index=False).encode("utf-8"),
-            file_name="hr_employee_segmentation_filtered.csv",
-            mime="text/csv",
-        )
+    if HAS_CSV_DATA:
+        with st.container(border=True):
+            st.subheader(f"Employee-Level Risk & Action Table ({len(s_view):,} employees)")
+            st.dataframe(
+                s_view[[
+                    "employee_id", "department", "job_role", "predicted_attrition_prob",
+                    "predicted_attrition_class", "predicted_performance", "risk_category",
+                    "performance_category", "combined_segment", "suggested_hr_action"
+                ]].sort_values(["predicted_attrition_prob", "predicted_performance"], ascending=[False, False]),
+                width="stretch",
+                height=360,
+            )
+            st.download_button(
+                "Download Filtered Segmentation CSV",
+                s_view.to_csv(index=False).encode("utf-8"),
+                file_name="hr_employee_segmentation_filtered.csv",
+                mime="text/csv",
+            )
+    else:
+        st.info("Employee-level table and CSV download are disabled on this public deployment to protect confidential records.", icon=":material/lock:")
 
 # ======================================================================
 # PAGE 6 — MODEL PERFORMANCE
