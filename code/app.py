@@ -61,9 +61,9 @@ SEGMENT_COLORS = {
 
 
 @st.cache_data
-def load_datasets() -> tuple[pd.DataFrame, pd.DataFrame, dict, list, dict]:
-    df = pd.read_csv(DATA_CSV)
-    seg = pd.read_csv(SEG_CSV)
+def load_datasets() -> tuple[pd.DataFrame | None, pd.DataFrame | None, dict, list, dict]:
+    df = pd.read_csv(DATA_CSV) if DATA_CSV.exists() else None
+    seg = pd.read_csv(SEG_CSV) if SEG_CSV.exists() else None
     audit = json.loads(AUDIT_JSON.read_text(encoding="utf-8"))
     clean_log = json.loads(CLEAN_LOG_JSON.read_text(encoding="utf-8"))
     results = json.loads(RESULTS_JSON.read_text(encoding="utf-8"))
@@ -79,6 +79,7 @@ df, seg_df, audit_data, clean_log_data, results_data = load_datasets()
 _, _, model_meta = get_cached_models()
 RISK_THRESH = float(model_meta["attrition_model"]["decision_threshold"])
 PERF_THRESH = float(model_meta["performance_model"]["high_potential_threshold"])
+HAS_CSV_DATA = (df is not None) and (seg_df is not None)
 
 # Sidebar Navigation
 with st.sidebar:
@@ -114,6 +115,18 @@ def render_banner(title: str, subtitle: str) -> None:
     )
 
 
+def require_csv_data() -> bool:
+    if not HAS_CSV_DATA:
+        st.info(
+            "Confidential employee-level CSV files are excluded from this public deployment. "
+            "Use **Prediction Studio**, **Model Performance**, **Feature Importance**, and **Data Quality & Insights** "
+            "which run directly from the persisted models and aggregated metrics.",
+            icon=":material/lock:",
+        )
+        return False
+    return True
+
+
 # ======================================================================
 # PAGE 1 — EXECUTIVE OVERVIEW
 # ======================================================================
@@ -122,6 +135,8 @@ if page == "Executive Overview":
         "Executive Overview",
         "Unified attrition risk and forward performance intelligence across 5,453 reconciled employees.",
     )
+    if not require_csv_data():
+        st.stop()
 
     total_emp = len(seg_df)
     actual_attr_rate = (seg_df["actual_attrition"] == "Yes").mean() * 100
@@ -197,6 +212,8 @@ elif page == "Employee Analytics":
         "Employee Analytics",
         "Interactive workforce demographics, compensation, tenure, satisfaction, and overtime exploration.",
     )
+    if not require_csv_data():
+        st.stop()
 
     f1, f2, f3 = st.columns(3)
     depts = f1.multiselect("Department", sorted(df["department"].unique()), default=sorted(df["department"].unique()))
@@ -251,6 +268,8 @@ elif page == "Attrition Intelligence":
         "Attrition Intelligence",
         "Predicted flight-risk probabilities, department risk comparisons, confusion matrix, and ROC analysis.",
     )
+    if not require_csv_data():
+        st.stop()
 
     m = model_meta["attrition_model"]["test_metrics_at_threshold"]
     with st.container(horizontal=True):
@@ -324,6 +343,8 @@ elif page == "Performance Forecasting":
         "Performance Forecasting",
         "Next-cycle performance_score_next_year predictions, department benchmarks, and regression diagnostics.",
     )
+    if not require_csv_data():
+        st.stop()
 
     rm = model_meta["performance_model"]["test_metrics"]
     with st.container(horizontal=True):
@@ -367,6 +388,8 @@ elif page == "Employee Risk Segmentation":
         "Employee Risk Segmentation",
         "Four-quadrant dual-model targeting combining Attrition Risk (X) and Predicted Performance (Y).",
     )
+    if not require_csv_data():
+        st.stop()
 
     c_f1, c_f2 = st.columns(2)
     seg_filter = c_f1.multiselect(
@@ -529,11 +552,11 @@ elif page == "Prediction Studio":
         col1, col2, col3 = st.columns(3)
         with col1:
             age = st.number_input("Age", min_value=18, max_value=65, value=32)
-            gender = st.selectbox("Gender", sorted(df["gender"].unique()))
-            department = st.selectbox("Department", sorted(df["department"].unique()))
-            job_role = st.selectbox("Job Role", sorted(df["job_role"].unique()))
-            education_field = st.selectbox("Education Field", sorted(df["education_field"].unique()))
-            business_travel = st.selectbox("Business Travel", sorted(df["business_travel"].unique()))
+            gender = st.selectbox("Gender", sorted(df["gender"].unique()) if df is not None else ["Female", "Male", "Other"])
+            department = st.selectbox("Department", sorted(df["department"].unique()) if df is not None else ["Finance", "HR", "IT", "Operations", "R&D", "Sales"])
+            job_role = st.selectbox("Job Role", sorted(df["job_role"].unique()) if df is not None else ["Associate", "Executive", "Lead", "Manager", "Senior Executive", "Senior Manager"])
+            education_field = st.selectbox("Education Field", sorted(df["education_field"].unique()) if df is not None else ["Arts", "Business", "Engineering", "HR", "Marketing", "Science"])
+            business_travel = st.selectbox("Business Travel", sorted(df["business_travel"].unique()) if df is not None else ["Non-Travel", "Travel_Frequently", "Travel_Rarely"])
             overtime = st.selectbox("Overtime", ["No", "Yes"])
             monthly_income = st.number_input("Monthly Income", min_value=5000.0, max_value=300000.0, value=45000.0, step=1000.0)
         with col2:
@@ -611,7 +634,7 @@ elif page == "Data Quality & Insights":
         st.metric("Raw Rows", f"{audit_data['raw_rows']:,}", border=True)
         st.metric("Duplicates Removed", f"{audit_data['duplicate_rows']}", f"{audit_data['duplicate_pct']}%", border=True)
         st.metric("Currency-Text Fixed", f"{audit_data['currency_text_rows']}", border=True)
-        st.metric("Reconciled Rows", f"{len(df):,}", "0 missing values", border=True)
+        st.metric("Reconciled Rows", f"{len(df) if df is not None else 5453:,}", "0 missing values", border=True)
 
     with st.container(border=True):
         st.subheader("Auditable Data Cleaning Log")
